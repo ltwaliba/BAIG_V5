@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>BAI Tower Map Widget</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@700&display=swap" rel="stylesheet"/>
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: #e8eaf0;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+
+  .bai-aspect-shell {
+    position: relative;
+    width: 100%;
+    padding-top: 56.25%; /* 16:9 */
+    min-height: 480px;
+  }
+
+  .bai-window {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    background: #fff;
+    overflow: hidden;
+  }
+
+  /* ── TITLE BAR ── */
+  .bai-titlebar {
+    flex-shrink: 0;
+    background: linear-gradient(135deg, #42a447 0%, #2d8a32 100%);
+    color: #fff;
+    padding: 10px 16px;
+    display: flex; align-items: baseline; gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .bai-titlebar-main {
+    font-family: 'Source Serif 4', 'Georgia', 'Times New Roman', serif;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    color: #fff;
+    line-height: 1.2;
+  }
+  .bai-titlebar-sub  { font-size: 11.5px; opacity: .85; font-weight: 400; line-height: 1.4; }
+
+  /* ── COLLAPSIBLE PANELS STRIP ── */
+  .bai-panels-strip {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    border-bottom: 2px solid #b5d8b6;
+    background: #f0f5f0;
+  }
+
+  .bai-panel-tab {
+    flex: 1 1 180px;
+    border-right: 1px solid #c8ddc8;
+    display: flex; flex-direction: column;
+    min-width: 0;
+  }
+  .bai-panel-tab:last-child { border-right: none; }
+
+  .bai-panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 14px;
+    cursor: pointer;
+    background: #e4f0e4;
+    border-bottom: 1px solid #c8ddc8;
+    user-select: none;
+    gap: 8px;
+  }
+  .bai-panel-header:hover { background: #d6ecd7; }
+  .bai-panel-header-title {
+    font-size: 12px; font-weight: 700; color: #2d8a32;
+    text-transform: uppercase; letter-spacing: .5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .bai-panel-chevron {
+    flex-shrink: 0;
+    font-size: 11px; color: #2d8a32;
+    transition: transform .25s ease;
+    line-height: 1;
+  }
+  .bai-panel-tab.open .bai-panel-chevron { transform: rotate(180deg); }
+
+  .bai-panel-body {
+    overflow: hidden;
+    max-height: 0;
+    transition: max-height .3s ease, padding .3s ease;
+    padding: 0 14px;
+  }
+  .bai-panel-tab.open .bai-panel-body {
+    max-height: 400px;
+    padding: 12px 14px;
+  }
+  .bai-panel-body p {
+    font-size: 12px; color: #444; line-height: 1.6; margin-bottom: 8px;
+  }
+  .bai-panel-body p:last-child { margin-bottom: 0; }
+  .bai-panel-body strong { color: #1d5a20; }
+
+  .bai-panel-badge {
+    background: #eaf6ea; border: 1px solid #b5ddb6;
+    border-radius: 5px; padding: 7px 10px;
+    font-size: 11.5px; color: #2d6a30; line-height: 1.55;
+    margin-bottom: 8px;
+  }
+  .bai-panel-badge:last-child { margin-bottom: 0; }
+  .bai-panel-badge strong { display: block; margin-bottom: 2px; color: #1d5a20; font-size: 12px; }
+
+  /* ── MAP + SIDEBAR ROW ── */
+  .bai-map-body {
+    display: flex;
+    flex: 1 1 auto;
+    overflow: hidden;
+    position: relative;
+    min-height: 0;
+  }
+
+  #bai-map {
+    flex: 1 1 0;
+    min-width: 0; min-height: 0;
+    display: block;
+    background: #ddd;
+    position: relative;
+  }
+
+  /* ── Legend sidebar ── */
+  .bai-legend-panel {
+    width: 185px; flex-shrink: 0;
+    background: #fff; border-left: 1px solid #dde0e7;
+    overflow-y: auto; padding: 10px 0;
+  }
+  .bai-legend-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .6px; color: #42a447;
+    padding: 4px 12px 8px; border-bottom: 1px solid #eee; margin-bottom: 4px;
+  }
+  .bai-legend-card {
+    padding: 8px 10px; cursor: pointer;
+    border-left: 3px solid transparent;
+    transition: background .15s, border-color .15s;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .bai-legend-card:hover { background: #f0faf0; border-left-color: #42a447; }
+  .bai-legend-card-icon {
+    flex-shrink: 0;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: #c0392b;
+    border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  }
+  .bai-legend-card-text { min-width: 0; }
+  .bai-legend-card-name { font-size: 11.5px; font-weight: 700; color: #2d8a32; line-height: 1.3; }
+  .bai-legend-card-desc { font-size: 10.5px; color: #666; margin-top: 2px; line-height: 1.3; }
+
+  /* ── STATUS BAR ── */
+  .bai-statusbar {
+    background: #f5f6f8; border-top: 1px solid #dde0e7;
+    padding: 5px 12px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: #666; white-space: nowrap; overflow: hidden;
+  }
+  .bai-statusbar-coords { font-family: 'Courier New', monospace; }
+
+  /* ── copyright ── */
+  .bai-descbar {
+    flex-shrink: 0;
+    background: #f0f4f0; border-top: 1px solid #c8ddc8; border-bottom: 1px solid #c8ddc8;
+    padding: 7px 16px; font-size: 11.5px; color: #444; line-height: 1.55;
+  }
+  .bai-descbar a { color: #2d8a32; text-decoration: underline; }
+  .bai-descbar a:hover { color: #1d5a20; }
+
+  /* ── MAP CONTROLS ── */
+  .leaflet-control-zoom { display: none !important; }
+
+  /* Layer switcher — */
+  .bai-layer-switcher { position: absolute; top: 10px; right: 10px; z-index: 1000; }
+  .bai-layer-icon-btn {
+    width: 40px; height: 40px; background: #fff;
+    border: 2px solid rgba(0,0,0,.2); border-radius: 5px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,.25); transition: background .15s;
+    padding: 0;
+  }
+  .bai-layer-icon-btn:hover { background: #f5f5f5; }
+  /* SVG layers icon inside the button */
+  .bai-layer-icon-btn svg { width: 28px; height: 28px; display: block; }
+
+  .bai-layer-panel {
+    position: absolute; top: 46px; right: 0; background: #fff;
+    border: 1px solid rgba(0,0,0,.18); border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.18); min-width: 160px;
+    display: none; overflow: hidden;
+  }
+  .bai-layer-panel.open { display: block; }
+  .bai-layer-panel-title {
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .6px; color: #888; padding: 8px 12px 4px; border-bottom: 1px solid #eee;
+  }
+  .bai-layer-option {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer;
+    font-size: 12.5px; font-weight: 600; color: #333;
+    transition: background .12s; border-bottom: 1px solid #f5f5f5;
+  }
+  .bai-layer-option:last-child { border-bottom: none; }
+  .bai-layer-option:hover { background: #f5f5f5; }
+  .bai-layer-option.active { color: #42a447; background: #f0f9f0; }
+  .bai-layer-option-thumb {
+    width: 32px; height: 22px; border-radius: 3px; border: 1px solid #ddd;
+    flex-shrink: 0; overflow: hidden; display: flex; align-items: center;
+    justify-content: center; font-size: 16px;
+  }
+  .bai-layer-option-thumb.street    { background: #e8f4e8; }
+  .bai-layer-option-thumb.satellite { background: #1a2a3a; color: #7ab; font-size: 14px; }
+  .bai-layer-option-thumb.topo      { background: #f5e8d0; }
+  .bai-layer-radio {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid #ccc; margin-left: auto; flex-shrink: 0;
+    transition: border-color .15s, background .15s;
+  }
+  .bai-layer-option.active .bai-layer-radio { border-color: #42a447; background: #42a447; }
+
+  /* Zoom bar */
+  .bai-zoom-bar {
+    position: absolute; top: 10px; left: 10px; z-index: 1000;
+    display: flex; flex-direction: column; align-items: center;
+    background: #fff; border: 2px solid rgba(0,0,0,.2); border-radius: 4px;
+    box-shadow: 0 1px 5px rgba(0,0,0,.2); overflow: hidden; width: 36px;
+  }
+  .bai-zoom-btn {
+    width: 36px; height: 34px; background: #fff; border: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700; color: #333; cursor: pointer; line-height: 1;
+    transition: background .15s, color .15s; flex-shrink: 0;
+  }
+  .bai-zoom-btn:hover { background: #f4f4f4; }
+  .bai-zoom-btn.bai-extent-btn {
+    font-size: 9px; font-weight: 800; color: #fff; text-align: center;
+    background: #42a447; letter-spacing: .3px; border-bottom: 2px solid rgba(0,0,0,.15);
+    line-height: 1.2; padding: 4px 2px;
+  }
+  .bai-zoom-btn.bai-extent-btn:hover { background: #2d8a32; }
+  .bai-zoom-track {
+    width: 6px; height: 80px; background: #e0e0e0; border-radius: 3px;
+    margin: 6px 0; position: relative; flex-shrink: 0; cursor: pointer;
+  }
+  .bai-zoom-thumb {
+    position: absolute; left: -3px; width: 12px; height: 12px;
+    background: #42a447; border: 2px solid #fff; border-radius: 50%;
+    box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: grab; transition: top .1s;
+  }
+  .bai-default-btn {
+    font-size: 8px; font-weight: 700; color: #555;
+    height: 32px; line-height: 1.2; padding: 3px 2px; text-align: center;
+    border-top: 1px solid rgba(0,0,0,.1); width: 100%; background: #f9f9f9;
+  }
+  .bai-default-btn:hover { background: #f0f0f0; color: #42a447; }
+
+  /* ── POPUP ── */
+  .bai-popup .leaflet-popup-content-wrapper {
+    border-radius: 6px !important; padding: 0 !important; overflow: hidden;
+    min-width: 280px; box-shadow: 0 4px 20px rgba(0,0,0,.2) !important;
+  }
+  .bai-popup .leaflet-popup-content { margin: 0 !important; width: 300px !important; }
+  .bai-popup .leaflet-popup-tip-container { display: none; }
+  .bai-popup-header {
+    background: #42a447; color: #fff;
+    padding: 10px 14px; display: flex; align-items: center; gap: 8px;
+  }
+  .bai-popup-header-text { flex: 1; }
+  .bai-popup-header h3 { font-size: 14px; font-weight: 700; margin: 0; }
+  .bai-popup-header-label {
+    font-size: 10px; font-weight: 600; letter-spacing: .5px;
+    background: rgba(255,255,255,.22); border-radius: 3px;
+    padding: 1px 6px; display: inline-block; margin-top: 3px;
+  }
+  .bai-popup-body { padding: 10px 14px; }
+  .bai-popup-body p { font-size: 12px; color: #444; line-height: 1.55; margin: 0 0 5px; }
+  .bai-popup-body p:last-child { margin-bottom: 0; }
+  .bai-popup-label { font-weight: 700; color: #222; }
+  .bai-popup-divider { border: none; border-top: 1px solid #eee; margin: 8px 0; }
+  .bai-popup-notes { font-size: 11.5px; color: #666; font-style: italic; line-height: 1.5; }
+  .bai-popup-footer {
+    border-top: 1px solid #eee; padding: 8px 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap;
+  }
+  .bai-popup-tag {
+    font-size: 10px; font-weight: 600;
+    background: #eaf6ea; color: #42a447;
+    border: 1px solid #c3e6c4; border-radius: 3px; padding: 2px 6px;
+  }
+  .bai-popup-link {
+    font-size: 11px; font-weight: 600; color: #42a447;
+    text-decoration: none; display: flex; align-items: center; gap: 4px;
+  }
+  .bai-popup-link:hover { color: #1d5a20; }
+  .bai-popup-na { font-size: 11px; color: #888; font-style: italic; }
+
+  /* ── Station marker ── */
+  .bai-pin {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: #c0392b;
+    border: 2px solid #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,.45);
+  }
+
+  /* ── Hover photo tooltip ── */
+  #bai-hover-img {
+    position: fixed; z-index: 99999; pointer-events: none;
+    display: none; border-radius: 6px; overflow: hidden;
+    box-shadow: 0 6px 24px rgba(0,0,0,.3); border: 2px solid #fff; width: 200px;
+  }
+  #bai-hover-img img { width: 100%; height: 180px; object-fit: cover; display: block; }
+  #bai-hover-img .bai-hover-caption {
+    background: rgba(0,0,0,.72); color: #fff;
+    font-size: 11px; padding: 5px 8px; text-align: center;
+  }
+
+  /* ── Toast ── */
+  .bai-toast {
+    position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: #222; color: #fff; border-radius: 6px;
+    padding: 10px 20px; font-size: 13px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.3);
+    z-index: 99999; transition: transform .3s ease, opacity .3s ease; opacity: 0;
+  }
+  .bai-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+  /* ── MOBILE LAYOUT ── */
+  @media (max-width: 700px) {
+    /* On narrow screens the aspect shell min-height takes over;
+       allow the page to scroll vertically so nothing is clipped. */
+    .bai-aspect-shell { min-height: 560px; }
+    .bai-window { overflow-y: auto; }
+
+    .bai-panels-strip { flex-direction: column; }
+    .bai-panel-tab { flex: none; border-right: none; border-bottom: 1px solid #c8ddc8; }
+    .bai-panel-tab:last-child { border-bottom: none; }
+
+    /* Map row: stack vertically. Map gets a vw-based height so it
+       scales proportionally on every phone width —  */
+    .bai-map-body { flex-direction: column; overflow: visible; height: auto; flex: none; }
+    #bai-map {
+      width: 100%;
+      /* 56vw ≈ 16:9 ratio for a full-width map section */
+      height: 56vw;
+      min-height: 200px;
+      flex: none;
+    }
+
+    /* Legend goes full-width below the map */
+    .bai-legend-panel {
+      width: 100%; border-left: none;
+      border-top: 1px solid #dde0e7;
+      overflow-y: visible; padding: 10px 0;
+      /* Allow legend to scroll on very small screens */
+      max-height: 40vw;
+      overflow-y: auto;
+    }
+
+    .bai-statusbar-coords { display: none; }
+    .bai-popup .leaflet-popup-content { width: 260px !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bai-aspect-shell">
+<div class="bai-window" id="bai-window">
+
+  <!-- TITLE BAR -->
+  <div class="bai-titlebar">
+    <span class="bai-titlebar-main">Biosphere-Atmosphere Interaction Group's Climate Observation Network</span>
+    <span class="bai-titlebar-sub">Greenhouse gas flux &amp; meteorological Stations · University of Münster</span>
+  </div>
+
+  <!-- COLLAPSIBLE PANELS STRIP — -->
+  <div class="bai-panels-strip" id="bai-panels-strip">
+
+    <!-- TAB 1 — -->
+    <div class="bai-panel-tab" id="tab-about">
+      <div class="bai-panel-header" onclick="baiMap.toggleTab('tab-about')">
+        <span class="bai-panel-header-title">About this research infrastructure network</span>
+        <span class="bai-panel-chevron">▼</span>
+      </div>
+      <div class="bai-panel-body">
+        <p>
+          The <strong>BAI Group</strong> at the University of Münster operates a network of Greenhouse gas flux and meteorological stations across the Münster region, capturing continuous
+          measurements of carbon, energy, and water exchange between ecosystems and the atmosphere.
+        </p>
+        <p style="font-size:11px;color:#888;margin-top:4px;">
+          Click any marker or legend entry to view station details.
+          Hover over a marker to see a site photo.
+        </p>
+        <p style="font-size:11px;color:#888;">
+          <strong style="color:#b85c00;">⚠ Note on locations:</strong>
+          Marker positions indicate the general measurement area.
+          Exact coordinates are not disclosed for site security reasons.
+        </p>
+      </div>
+    </div>
+
+  </div><!-- /bai-panels-strip -->
+
+  <!-- MAP + LEGEND ROW -->
+  <div class="bai-map-body" id="bai-map-body">
+    <div id="bai-map">
+
+      <!-- Zoom bar -->
+      <div class="bai-zoom-bar">
+        <button class="bai-zoom-btn bai-extent-btn" onclick="baiMap.zoomToExtent()" title="Zoom to show all stations">All<br>Sites</button>
+        <button class="bai-zoom-btn" onclick="baiMap.zoomIn()" title="Zoom in" style="border-bottom:1px solid rgba(0,0,0,.1)">+</button>
+        <div class="bai-zoom-track" id="bai-zoom-track" onclick="baiMap.trackClick(event)">
+          <div class="bai-zoom-thumb" id="bai-zoom-thumb"></div>
+        </div>
+        <button class="bai-zoom-btn" onclick="baiMap.zoomOut()" title="Zoom out" style="border-top:1px solid rgba(0,0,0,.1)">−</button>
+        <button class="bai-zoom-btn bai-default-btn" onclick="baiMap.zoomToDefault()" title="Reset to default overview">Reset<br>View</button>
+      </div>
+
+      <!-- Layer switcher with layered-map SVG icon (image2 style) -->
+      <div class="bai-layer-switcher" id="bai-layer-switcher">
+        <button class="bai-layer-icon-btn" onclick="baiMap.toggleLayers()" title="Switch base layer">
+          <!-- Layered map icon inspired by image2: stacked layers with dots -->
+          <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <!-- Bottom layer: green (map/satellite) -->
+            <ellipse cx="14" cy="22" rx="11" ry="3.5" fill="#4caf50" opacity="0.9"/>
+            <!-- Middle layer: blue (water/terrain) -->
+            <ellipse cx="14" cy="17" rx="11" ry="3.5" fill="#2196f3" opacity="0.85"/>
+            <!-- Top layer: grey (data/points layer) -->
+            <ellipse cx="14" cy="12" rx="11" ry="3.5" fill="#bdbdbd" opacity="0.95"/>
+            <!-- Red dots on top layer representing stations -->
+            <circle cx="10" cy="11.5" r="1.6" fill="#e53935"/>
+            <circle cx="14.5" cy="10.5" r="1.6" fill="#e53935"/>
+            <circle cx="18" cy="12" r="1.6" fill="#e53935"/>
+            <!-- Vertical lines suggesting 3D stack edges -->
+            <line x1="3" y1="12" x2="3" y2="22" stroke="#999" stroke-width="0.8"/>
+            <line x1="25" y1="12" x2="25" y2="22" stroke="#999" stroke-width="0.8"/>
+          </svg>
+        </button>
+        <div class="bai-layer-panel" id="bai-layer-panel">
+          <div class="bai-layer-panel-title">Base Layers</div>
+          <div class="bai-layer-option" id="lopt-street" onclick="baiMap.setLayer('street')">
+            <div class="bai-layer-option-thumb street">🗺</div><span>Street</span>
+            <div class="bai-layer-radio"></div>
+          </div>
+          <div class="bai-layer-option" id="lopt-topo" onclick="baiMap.setLayer('topo')">
+            <div class="bai-layer-option-thumb topo">🏔</div><span>Topographic</span>
+            <div class="bai-layer-radio"></div>
+          </div>
+          <div class="bai-layer-option active" id="lopt-satellite" onclick="baiMap.setLayer('satellite')">
+            <div class="bai-layer-option-thumb satellite">🛰</div><span>Satellite</span>
+            <div class="bai-layer-radio"></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /#bai-map -->
+
+    <!-- Legend sidebar -->
+    <div class="bai-legend-panel" id="bai-legend-panel">
+      <div class="bai-legend-title">Stations</div>
+      <div id="bai-tower-legend"></div>
+    </div>
+
+  </div><!-- /.bai-map-body -->
+
+  <!-- copyright -->
+  <div class="bai-descbar">
+    &copy; <a href="mailto:thomasliyajabalewaliba@gmail.com">Thomas Liyajabale Waliba</a>
+  </div>
+
+  <!-- Status bar -->
+  <div class="bai-statusbar">
+    <span id="bai-status-left">7 measurement stations · Münster region</span>
+    <span class="bai-statusbar-coords" id="bai-coords">Lat: — &nbsp; Lng: —</span>
+  </div>
+
+</div><!-- /.bai-window -->
+</div><!-- /.bai-aspect-shell -->
+
+<div id="bai-hover-img">
+  <img id="bai-hover-img-src" src="" alt="Tower site photo"/>
+  <div class="bai-hover-caption" id="bai-hover-caption"></div>
+</div>
+<div class="bai-toast" id="bai-toast"></div>
+
+<script>
+window.baiMap = (function () {
+
+  /* ================================================================
+ 
+  ================================================================ */
+  var TOWERS = [
+    {
+      id: 'amtsvenn', name: 'Amtsvenn',
+      lat: 52.17, lng: 6.95,
+      label: 'DE-Amv',
+      location: 'Südwestlich von Gronau auf der Niederländischen Grenze',
+      ecosystem: 'Peatland',
+      datalink: 'https://meta.icos-cp.eu/resources/stations/ES_DE-Amv',
+      relatedProjects: 'PEAT, ICOS',
+      installed: 'September 2022',
+      notes: 'Long-term monitoring of carbon and water exchange in a managed peatland.',
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827234/DE-Amv1_ktvgsm.jpg',
+      photoCredit: 'Amtsvenn'
+    },
+    {
+      id: 'luentener', name: 'Luenten',
+      lat: 52.11, lng: 6.81,
+      label: 'DE-Lue',
+      location: 'Kreis Vreden',
+      ecosystem: 'Peatland Forest',
+      datalink: 'Please contact the site PI',
+      relatedProjects: null,
+      installed: '2025',
+      notes: 'Monitoring net ecosystem production and phenology dynamics of a peatland forest.',
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827230/DE-Lun1_ug39ah.jpg',
+      photoCredit: 'Luenten'
+    },
+    {
+      id: 'geo1-meteo', name: 'GEO-1 (Meteo)',
+      lat: 51.969289, lng: 7.595868,
+      label: 'GEO-1',
+      location: 'Heisenbergstr. 2, Münster',
+      ecosystem: 'Urban',
+      datalink: 'Please contact the site PI',
+      relatedProjects: 'MUSE',
+      installed: 'May 2025',
+      notes: null,
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827229/DE-Mun2_uhpdhf.jpg',
+      photoCredit: 'GEO-1 (Meteo)'
+    },
+    {
+      id: 'geo1-eddy', name: 'GEO-1 (Eddy Covariance)',
+      lat: 51.969295, lng: 7.595870,
+      label: 'DE-Hsb',
+      location: 'Heisenbergstr. 2, Münster',
+      ecosystem: 'Urban',
+      datalink: 'Please contact the site PI',
+      relatedProjects: 'MUSE',
+      installed: 'July 2025',
+      notes: null,
+      photo: null,
+      photoCredit: 'GEO-1 (Eddy Covariance)'
+    },
+    {
+      id: 'steinfurt-meteo', name: 'Steinfurther Str. (Meteo)',
+      lat: 51.98, lng: 7.59,
+      label: null,
+      location: 'Münster',
+      ecosystem: 'Urban grassland',
+      datalink: 'Please contact the site PI',
+      relatedProjects: 'MUSE',
+      installed: '2017',
+      notes: null,
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827229/DE-Str1_bjykcv.jpg',
+      photoCredit: 'Steinfurther Str. (Meteo)'
+    },
+    {
+      id: 'steinfurt-eddy', name: 'Steinfurther Str. (Eddy Covariance)',
+      lat: 51.98004, lng: 7.59004,
+      label: 'DE-Str',
+      location: 'Münster',
+      ecosystem: 'Urban grassland',
+      datalink: 'Please contact the site PI',
+      relatedProjects: 'MUSE',
+      installed: 'May 2025',
+      notes: null,
+      photo: null,
+      photoCredit: 'Steinfurther Str. (Eddy Covariance)'
+    },
+    {
+      id: 'harbour', name: 'Harbour / Hafen',
+      lat: 51.95, lng: 7.63,
+      label: null,
+      location: 'Münster',
+      ecosystem: 'Urban',
+      datalink: 'Please contact the site PI',
+      relatedProjects: 'MUSE',
+      installed: 'September 2023',
+      notes: null,
+      photo: 'https://res.cloudinary.com/dzrcs2t0b/image/upload/v1775827228/HabourStation_heqexd.png',
+      photoCredit: 'Harbour / Hafen'
+    }
+  ];
+
+  /* Project hyperlinks */
+  var PROJECT_LINKS = {
+    'PEAT': 'https://www.uni-muenster.de/BAI/en/research/project_peat.html',
+    'ICOS': 'https://www.uni-muenster.de/BAI/en/research/project_icos.html',
+    'MUSE': 'https://www.uni-muenster.de/BAI/en/research/project_muse.html'
+  };
+
+  var FIT_PADDING = [44, 44];
+  var map, streetLayer, satelliteLayer, topoLayer, activeLayer = 'satellite', markers = {};
+  var MIN_ZOOM = 8, MAX_ZOOM = 12;
+
+  function isRealLink(val) {
+    return !!(val && /^https?:\/\//i.test(val));
+  }
+
+  function allBounds() {
+    return L.latLngBounds(TOWERS.map(function(t){ return [t.lat, t.lng]; }));
+  }
+
+  function toggleTab(id) {
+    var tab = document.getElementById(id);
+    if (!tab) return;
+    tab.classList.toggle('open');
+    /* Panel height change → tell Leaflet its container resized */
+    setTimeout(function() { if (map) map.invalidateSize(); }, 340);
+  }
+
+  function boot() {
+    if (typeof L === 'undefined' || !document.getElementById('bai-map')) {
+      setTimeout(boot, 80); return;
+    }
+    initMap(); addMarkers(); buildLegend(); bindHover(); bindCoords(); updateZoomThumb();
+    map.on('zoomend', updateZoomThumb);
+
+    /* Fix 4: ResizeObserver — fires whenever the map container changes size
+       (iframe resize, orientation change, panel open/close, window resize).
+       Falls back to a window 'resize' listener on browsers without RO support. */
+    var mapEl = document.getElementById('bai-map');
+    var shellEl = document.querySelector('.bai-aspect-shell');
+
+    function onResize() {
+      if (map) {
+        map.invalidateSize({ animate: false });
+      }
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      var ro = new ResizeObserver(onResize);
+      ro.observe(mapEl);
+      /* Also watch the outer shell so orientation changes on mobile are caught */
+      if (shellEl) ro.observe(shellEl);
+    } else {
+      /* Fallback for older browsers */
+      window.addEventListener('resize', onResize);
+    }
+
+    /* Initial fit — one rAF is enough; RO handles everything after that */
+    requestAnimationFrame(function() {
+      map.invalidateSize({ animate: false });
+      map.fitBounds(allBounds(), { padding: FIT_PADDING, animate: false });
+    });
+  }
+
+  function initMap() {
+    map = L.map('bai-map', {
+      center: [52.05, 7.25], zoom: 9, zoomControl: false, preferCanvas: false,
+      minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM
+    });
+
+    streetLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/">CARTO</a>', subdomains: 'abcd', maxZoom: MAX_ZOOM });
+    topoLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+      { attribution: '© <a href="https://opentopomap.org">OpenTopoMap</a>', maxZoom: MAX_ZOOM });
+    satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { attribution: 'Tiles © Esri — Source: Esri, Maxar, GeoEye, Earthstar Geographics', maxZoom: MAX_ZOOM });
+
+    satelliteLayer.addTo(map);
+    activeLayer = 'satellite';
+  }
+
+  function setLayer(which) {
+    if (which === activeLayer) return;
+    [streetLayer, topoLayer, satelliteLayer].forEach(function(l){ if (map.hasLayer(l)) map.removeLayer(l); });
+    if (which === 'satellite') satelliteLayer.addTo(map);
+    else if (which === 'topo') topoLayer.addTo(map);
+    else streetLayer.addTo(map);
+    activeLayer = which;
+    ['street','topo','satellite'].forEach(function(id) {
+      var el = document.getElementById('lopt-' + id);
+      if (el) el.classList.toggle('active', id === which);
+    });
+    document.getElementById('bai-layer-panel').classList.remove('open');
+  }
+
+  function toggleLayers() {
+    var panel = document.getElementById('bai-layer-panel');
+    panel.classList.toggle('open');
+    if (panel.classList.contains('open')) {
+      setTimeout(function() { document.addEventListener('click', closeLayers, { once: true }); }, 10);
+    }
+  }
+  function closeLayers(e) {
+    if (!document.getElementById('bai-layer-switcher').contains(e.target))
+      document.getElementById('bai-layer-panel').classList.remove('open');
+  }
+
+  function zoomIn()  { map.setZoom(map.getZoom() + 1); }
+  function zoomOut() { map.setZoom(map.getZoom() - 1); }
+
+  function updateZoomThumb() {
+    var z = map.getZoom();
+    var minZ = map.getMinZoom() || MIN_ZOOM, maxZ = map.getMaxZoom() || MAX_ZOOM;
+    var track = document.getElementById('bai-zoom-track');
+    var thumb = document.getElementById('bai-zoom-thumb');
+    if (!track || !thumb) return;
+    var trackH = track.offsetHeight - 12;
+    var pct = 1 - (z - minZ) / (maxZ - minZ);
+    thumb.style.top = Math.max(0, Math.min(trackH, Math.round(pct * trackH))) + 'px';
+  }
+
+  function trackClick(e) {
+    var track = document.getElementById('bai-zoom-track');
+    var rect = track.getBoundingClientRect();
+    var pct = (e.clientY - rect.top) / rect.height;
+    var minZ = map.getMinZoom() || MIN_ZOOM, maxZ = map.getMaxZoom() || MAX_ZOOM;
+    map.setZoom(Math.max(minZ, Math.min(maxZ, Math.round((1 - pct) * (maxZ - minZ) + minZ))));
+  }
+
+  function zoomToExtent() {
+    map.fitBounds(allBounds(), { padding: FIT_PADDING, animate: true });
+    showToast('Zoomed to show all stations');
+  }
+
+  function zoomToDefault() {
+    map.fitBounds(allBounds(), { padding: FIT_PADDING, animate: true });
+    showToast('Returned to overview');
+  }
+
+  /* Simple red dot marker — same for all stations (no color difference) */
+  function makeIcon(t) {
+    return L.divIcon({
+      className: '',
+      html: '<div class="bai-pin"></div>',
+      iconSize:    [18, 18],
+      iconAnchor:  [9, 9],
+      popupAnchor: [0, -10]
+    });
+  }
+
+  function row(label, val) {
+    return (val && val !== 'N/A')
+      ? '<p><span class="bai-popup-label">' + label + ': </span>' + val + '</p>'
+      : '';
+  }
+
+  /* Build hyperlinked project tags */
+  function buildProjectTags(relatedProjects) {
+    if (!relatedProjects || relatedProjects === 'relatedProjects') return '';
+    var tags = '<span style="font-size:11px;color:#666;font-weight:600;">Projects: </span>';
+    relatedProjects.split(',').forEach(function(p) {
+      var name = p.trim();
+      var link = PROJECT_LINKS[name];
+      if (link) {
+        tags += '<a class="bai-popup-tag" href="' + link + '" target="_blank" rel="noopener" style="text-decoration:none;cursor:pointer;">' + name + '</a> ';
+      } else {
+        tags += '<span class="bai-popup-tag">' + name + '</span> ';
+      }
+    });
+    return tags;
+  }
+
+  function makePopupHTML(t) {
+    var labelBadge = (t.label && t.label !== 'N/A')
+      ? '<span class="bai-popup-header-label">' + t.label + '</span>' : '';
+    var dotIcon = '<div style="width:14px;height:14px;border-radius:50%;background:#c0392b;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);flex-shrink:0;"></div>';
+    var header =
+      '<div class="bai-popup-header">' +
+        dotIcon +
+        '<div class="bai-popup-header-text"><h3>' + t.name + '</h3>' + labelBadge + '</div>' +
+      '</div>';
+
+    var body =
+      '<div class="bai-popup-body">' +
+        row('Ecosystem', t.ecosystem) +
+        row('Location',  t.location) +
+        row('Installed', t.installed) +
+      '</div>';
+
+    var hasProjects = !!(t.relatedProjects && t.relatedProjects !== 'relatedProjects');
+    var projectTagsHTML = hasProjects ? buildProjectTags(t.relatedProjects) : '';
+
+    var linkHTML = isRealLink(t.datalink)
+      ? '<a class="bai-popup-link" href="' + t.datalink + '" target="_blank" rel="noopener">' +
+        '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">' +
+        '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>' +
+        '<polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>Data link</a>'
+      : '<span class="bai-popup-na">Data: contact site PI</span>';
+
+    var footer = '<div class="bai-popup-footer">' + (hasProjects ? projectTagsHTML : '') + linkHTML + '</div>';
+    return header + body + footer;
+  }
+
+  function addMarkers() {
+    var box = document.getElementById('bai-hover-img');
+    var img = document.getElementById('bai-hover-img-src');
+    var cap = document.getElementById('bai-hover-caption');
+
+
+    var hideTimer = null;
+
+    var photoPartner = {
+      'geo1-eddy':      'geo1-meteo',
+      'steinfurt-eddy': 'steinfurt-meteo'
+    };
+
+    /* Build id -> tower lookup */
+    var towerById = {};
+    TOWERS.forEach(function(t) { towerById[t.id] = t; });
+
+    function resolvePhoto(t) {
+      if (t.photo && t.photo !== 'N/A') {
+        return { src: t.photo, credit: t.photoCredit || '' };
+      }
+      var partnerId = photoPartner[t.id];
+      if (partnerId) {
+        var partner = towerById[partnerId];
+        if (partner && partner.photo && partner.photo !== 'N/A') {
+          return { src: partner.photo, credit: partner.photoCredit || '' };
+        }
+      }
+      return null;
+    }
+
+    function showPhoto(src, credit) {
+      clearTimeout(hideTimer);
+      img.src = src;
+      cap.textContent = credit;
+      box.style.display = 'block';
+    }
+
+    function scheduleHide() {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(function() { box.style.display = 'none'; }, 80);
+    }
+
+    TOWERS.forEach(function (t) {
+      var m = L.marker([t.lat, t.lng], { icon: makeIcon(t) }).addTo(map);
+      m.bindPopup(makePopupHTML(t), { maxWidth: 320, className: 'bai-popup', closeButton: true });
+
+      var photoInfo = resolvePhoto(t);
+
+      m.on('mouseover', function () {
+        if (!photoInfo) return;
+        showPhoto(photoInfo.src, photoInfo.credit);
+      });
+      m.on('mouseout', scheduleHide);
+      markers[t.id] = m;
+    });
+  }
+
+  /* Legend: simple red dot icon, no color distinction */
+  function buildLegend() {
+    var el = document.getElementById('bai-tower-legend');
+    TOWERS.forEach(function (t) {
+      var c = document.createElement('div');
+      c.className = 'bai-legend-card';
+      c.innerHTML =
+        '<div class="bai-legend-card-icon"></div>' +
+        '<div class="bai-legend-card-text">' +
+          '<div class="bai-legend-card-name">' + t.name + '</div>' +
+          '<div class="bai-legend-card-desc">' + (t.ecosystem || '') + '</div>' +
+        '</div>';
+      c.addEventListener('click', function () {
+        map.setView([t.lat, t.lng], 11, { animate: true });
+        setTimeout(function () { markers[t.id].openPopup(); }, 420);
+      });
+      el.appendChild(c);
+    });
+  }
+
+  function bindCoords() {
+    map.on('mousemove', function(e) {
+      document.getElementById('bai-coords').innerHTML =
+        'Lat: ' + e.latlng.lat.toFixed(5) + ' &nbsp; Lng: ' + e.latlng.lng.toFixed(5);
+    });
+  }
+
+  function bindHover() {
+    var box = document.getElementById('bai-hover-img');
+    document.addEventListener('mousemove', function (e) {
+      if (box.style.display !== 'block') return;
+      var x = e.clientX + 22, y = e.clientY - 85;
+      if (x + 240 > window.innerWidth)  x = e.clientX - 242;
+      if (y < 8) y = e.clientY + 18;
+      box.style.left = x + 'px'; box.style.top = y + 'px';
+    });
+  }
+
+  var toastTimer;
+  function showToast(msg) {
+    var el = document.getElementById('bai-toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function() { el.classList.remove('show'); }, 2800);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function() { requestAnimationFrame(boot); });
+  } else {
+    requestAnimationFrame(boot);
+  }
+
+  return { setLayer, toggleLayers, zoomIn, zoomOut, zoomToExtent, zoomToDefault, trackClick, toggleTab };
+}());
+</script>
+</body>
+</html>
